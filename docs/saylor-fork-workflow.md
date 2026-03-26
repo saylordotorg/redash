@@ -18,11 +18,20 @@ This keeps Saylor customizations separate from both course content and upstream 
 
 ## Build Flow
 
-Use the Jenkins pipeline in this repo to build a Redash image from your fork and push it to ECR.
+Preferred path: GitHub Actions builds a Redash image from your fork and pushes it to ECR.
 
-- Jenkinsfile path: `Jenkinsfile`
+- Workflow path: `.github/workflows/saylor-ecr-image.yml`
 - Default ECR repository: `redash-custom`
 - Output artifact: `.image-ref`
+
+Repository variables required by the workflow:
+
+- `AWS_ACCOUNT_ID=806862010366`
+- `AWS_REGION=us-east-1`
+- `ECR_REPOSITORY=redash-custom`
+- `AWS_ROLE_TO_ASSUME=<GitHub OIDC role ARN>`
+
+Jenkins is now optional for the source repo. The `Jenkinsfile` remains as a fallback for teams that still prefer Jenkins-based image builds.
 
 Default image tags are generated as:
 
@@ -36,7 +45,7 @@ Example:
 
 Deploy custom images from the deployment repo:
 
-1. Run the Jenkins job for this source repo and collect the `.image-ref` artifact.
+1. Run the GitHub Actions workflow in this source repo, or push to the release branch and collect the `.image-ref` artifact.
 2. Run the deployment Jenkins job from `/Applications/MAMP/htdocs/n8n/modernization`.
 3. Set:
    - `APP_NAME=redash`
@@ -49,6 +58,13 @@ Deploy custom images from the deployment repo:
 ## Promotion Rule
 
 Promote exact image refs, not rebuilt equivalents. That keeps dev and prod on the same bytes and makes rollback simpler.
+
+## Full GitHub CD
+
+Full GitHub-based deployment is possible, but it works best once the deployment assets in `/Applications/MAMP/htdocs/n8n/modernization` also live in a GitHub repository. Until then, the practical split is:
+
+- GitHub Actions for Redash source CI and image publishing
+- Jenkins + Ansible for host deployment
 
 ## Upstream Sync Rule
 

@@ -1,0 +1,112 @@
+name: Saylor ECR Image
+
+on:
+  push:
+    branches:
+      - "release/**"
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Optional explicit image tag"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-24.04
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      AWS_ROLE_TO_ASSUME: ${{ vars.AWS_ROLE_TO_ASSUME }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+    steps:
+      - name: Validate required repository variables
+        run: |
+          set -eu
+          for name in AWS_REGION AWS_ACCOUNT_ID AWS_ROLE_TO_ASSUME ECR_REPOSITORY; do
+            value="$(printenv "$name" || true)"
+            if [ -z "$value" ]; then
+              echo "Missing required repository variable: $name" >&2
+              exit 1
+            fi
+          done
+
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Resolve image metadata
+        id: meta
+        env:
+          INPUT_IMAGE_TAG: ${{ github.event.inputs.image_tag }}
+        run: |
+          set -eu
+
+          package_version="$(python3 -c "import json; print(json.load(open('package.json'))['version'])")"
+          branch_name="${GITHUB_REF_NAME}"
+          branch_slug="$(printf '%s' "${branch_name}" | tr '[:upper:]' '[:lower:]' | sed -E 's#[^a-z0-9._-]+#-#g; s#^-+##; s#-+$##')"
+          git_sha_short="$(git rev-parse --short=12 HEAD)"
+
+          if [ -n "${INPUT_IMAGE_TAG}" ]; then
+            image_tag="${INPUT_IMAGE_TAG}"
+          else
+            image_tag="${package_version}-${branch_slug}-${git_sha_short}"
+          fi
+
+          image_ref="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}:${image_tag}"
+          branch_ref="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}:${branch_slug}-latest"
+
+          {
+            echo "image_tag=${image_tag}"
+            echo "image_ref=${image_ref}"
+            echo "branch_ref=${branch_ref}"
+          } >> "${GITHUB_OUTPUT}"
+
+          printf '%s\n' "${image_ref}" > .image-ref
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Ensure ECR repository exists
+        run: |
+          set -eu
+          aws ecr describe-repositories --repository-names "${ECR_REPOSITORY}" --region "${AWS_REGION}" >/dev/null 2>&1 || \
+            aws ecr create-repository --repository-name "${ECR_REPOSITORY}" --region "${AWS_REGION}" >/dev/null
+
+      - name: Build and push image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image_ref }}
+            ${{ steps.meta.outputs.branch_ref }}
+          build-args: |
+            install_groups=main,all_ds,dev
+
+      - name: Upload image reference
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-ref
+          path: .image-ref
+
+      - name: Job summary
+        run: |
+          {
+            echo "## Built image"
+            echo
+            echo "- Immutable image: \`${{ steps.meta.outputs.image_ref }}\`"
+            echo "- Branch tag: \`${{ steps.meta.outputs.branch_ref }}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
