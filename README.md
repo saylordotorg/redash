@@ -26,6 +26,10 @@ Redash features:
 * [Setting up Redash instance](https://redash.io/help/open-source/setup) (includes links to ready-made AWS/GCE images).
 * [Documentation](https://redash.io/help/).
 
+## Saylor Fork Workflow
+
+This fork can be used as the Saylor-owned application source for Redash customizations and internal image builds. See [docs/saylor-fork-workflow.md](docs/saylor-fork-workflow.md) for the branch strategy, Jenkins build flow, and the handoff into the deployment repository.
+
 ## Supported Data Sources
 
 Redash supports more than 35 SQL and NoSQL [data sources](https://redash.io/help/data-sources/supported-data-sources). It can also be extended to support more. Below is a list of built-in sources:
